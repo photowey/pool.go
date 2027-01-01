@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v1.1.1] - 2027-01-02
+
+### Fixed
+
+- The English and Simplified Chinese READMEs now link directly to the corresponding pages in the [online manual](https://photowey.github.io/pool.go/).
+- GitHub Actions validates both languages and the README links in CI, then publishes the manual from the latest stable release tag to GitHub Pages.
+
 ## [v1.1.0] - 2027-01-02
 
 This release fixes shutdown deadlocks and missed Future notifications. The public Go API is compatible with v1.0.0 and requires Go 1.26.4 or later.
