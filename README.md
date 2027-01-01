@@ -1,6 +1,6 @@
 # Pool.go
 
-[English](README.md) | [简体中文](README.zh_CN.md) | [Manual](docs/design/docs/index.md)
+[English](README.md) | [简体中文](README.zh_CN.md) | [Online manual](https://photowey.github.io/pool.go/)
 
 Pool.go runs Go tasks on a bounded executor. Submit a runnable, await a typed result through a future, or connect an existing asynchronous producer with a promise.
 
@@ -24,7 +24,7 @@ flowchart TD
 go get github.com/photowey/pool.go/pkg/pool
 ```
 
-Run the [example](examples/executor/main.go) in this checkout, or copy the [quick start](docs/design/docs/quick-start.md) into your own module.
+Run the [example](examples/executor/main.go) in this checkout, or copy the [quick start](https://photowey.github.io/pool.go/quick-start/) into your own module.
 
 ```sh
 go run ./examples/executor
@@ -35,14 +35,14 @@ go test -run '^Example' ./pkg/...
 
 | Contract | Entry points | Behavior |
 | --- | --- | --- |
-| [Fixed executors](docs/design/docs/contracts/execution.md) | `NewFixed` · `Execute` · `Submit` | Admission, backpressure, queued cancellation and shutdown |
-| [Futures and promises](docs/design/docs/contracts/futures.md) | `Future` · `Promise` · `Result` | Result ownership, waiting and observers |
-| [Aggregation and continuations](docs/design/docs/contracts/composition.md) | `All` · `Any` · `ThenApply` · `ThenCompose` | All inputs, first success, transformation and recovery |
+| [Fixed executors](https://photowey.github.io/pool.go/contracts/execution/) | `NewFixed` · `Execute` · `Submit` | Admission, backpressure, queued cancellation and shutdown |
+| [Futures and promises](https://photowey.github.io/pool.go/contracts/futures/) | `Future` · `Promise` · `Result` | Result ownership, waiting and observers |
+| [Aggregation and continuations](https://photowey.github.io/pool.go/contracts/composition/) | `All` · `Any` · `ThenApply` · `ThenCompose` | All inputs, first success, transformation and recovery |
 
 ## Development
 
-- [Architecture and ownership](docs/design/docs/architecture.md)
-- [Source checks and local integration](docs/design/docs/development.md)
+- [Architecture and ownership](https://photowey.github.io/pool.go/architecture/)
+- [Source checks and local integration](https://photowey.github.io/pool.go/development/)
 - [Benchmark scenarios and timing](benchmarks/README.md)
 - [Manual maintenance](docs/design/README.md)
 - [Apache License 2.0](LICENSE)

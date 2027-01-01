@@ -1,6 +1,6 @@
 # Pool.go
 
-[English](README.md) | [简体中文](README.zh_CN.md) | [使用手册](docs/design/docs/index.zh.md)
+[English](README.md) | [简体中文](README.zh_CN.md) | [在线手册](https://photowey.github.io/pool.go/zh/)
 
 Pool.go 为 Go 任务提供有界执行器。调用方可以提交一次性任务，通过 Future 读取类型化结果，也可以用 Promise 接入已有的异步生产者。
 
@@ -24,7 +24,7 @@ flowchart TD
 go get github.com/photowey/pool.go/pkg/pool
 ```
 
-在本仓库运行[示例](examples/executor/main.go)，或将[快速开始](docs/design/docs/quick-start.zh.md)中的程序复制到自己的模块。
+在本仓库运行[示例](examples/executor/main.go)，或将[快速开始](https://photowey.github.io/pool.go/zh/quick-start/)中的程序复制到自己的模块。
 
 ```sh
 go run ./examples/executor
@@ -35,14 +35,14 @@ go test -run '^Example' ./pkg/...
 
 | 契约 | 入口 | 说明 |
 | --- | --- | --- |
-| [固定工作池](docs/design/docs/contracts/execution.zh.md) | `NewFixed` · `Execute` · `Submit` | 接收、背压、排队取消和关闭 |
-| [Future 与 Promise](docs/design/docs/contracts/futures.zh.md) | `Future` · `Promise` · `Result` | 结果所有权、等待与观察者 |
-| [聚合与续接](docs/design/docs/contracts/composition.zh.md) | `All` · `Any` · `ThenApply` · `ThenCompose` | 全部完成、首个成功、转换与恢复 |
+| [固定工作池](https://photowey.github.io/pool.go/zh/contracts/execution/) | `NewFixed` · `Execute` · `Submit` | 接收、背压、排队取消和关闭 |
+| [Future 与 Promise](https://photowey.github.io/pool.go/zh/contracts/futures/) | `Future` · `Promise` · `Result` | 结果所有权、等待与观察者 |
+| [聚合与续接](https://photowey.github.io/pool.go/zh/contracts/composition/) | `All` · `Any` · `ThenApply` · `ThenCompose` | 全部完成、首个成功、转换与恢复 |
 
 ## 参与开发
 
-- [架构与所有权](docs/design/docs/architecture.zh.md)
-- [源码检查与本地联调](docs/design/docs/development.zh.md)
+- [架构与所有权](https://photowey.github.io/pool.go/zh/architecture/)
+- [源码检查与本地联调](https://photowey.github.io/pool.go/zh/development/)
 - [基准场景与计时边界](benchmarks/README.zh_CN.md)
 - [文档维护](docs/design/README.zh.md)
 - [Apache License 2.0](LICENSE)
