@@ -20,7 +20,8 @@ import (
 	internalasync "github.com/photowey/pool.go/internal/async"
 )
 
-// Submit submits a typed task to an executor and returns its typed future.
+// Submit returns an admission error directly. After acceptance, the future
+// reports the task's value, error, recovered panic or queued cancellation.
 func Submit[T any](
 	ctx context.Context,
 	exec Executor,
@@ -30,7 +31,8 @@ func Submit[T any](
 	return internalasync.Submit(ctx, exec, work, opts...)
 }
 
-// ThenApply runs task on executor after parent completes successfully.
+// ThenApply submits work to exec after parent succeeds. A nil parent returns
+// ErrInvalid. Later admission failures complete the returned future with an error.
 func ThenApply[T, R any](
 	ctx context.Context,
 	exec Executor,
@@ -41,7 +43,8 @@ func ThenApply[T, R any](
 	return internalasync.ThenApply(ctx, exec, parent, work, opts...)
 }
 
-// ThenCompose runs task on executor after parent succeeds and flattens its future.
+// ThenCompose submits work after parent succeeds and forwards the result of
+// the returned future. A worker is free to run other tasks while it is pending.
 func ThenCompose[T, R any](
 	ctx context.Context,
 	exec Executor,
@@ -52,7 +55,8 @@ func ThenCompose[T, R any](
 	return internalasync.ThenCompose(ctx, exec, parent, work, opts...)
 }
 
-// Exceptionally runs task on executor after parent fails.
+// Exceptionally passes through a successful value. For a failed or canceled
+// parent it submits recovery work to exec with the original cause.
 func Exceptionally[T any](
 	ctx context.Context,
 	exec Executor,

@@ -19,15 +19,21 @@ import (
 	"strings"
 )
 
+// RejectPolicy determines how admission behaves when the queue is full.
 type RejectPolicy uint8
 
 const (
+	// RejectPolicyBlock waits for capacity, cancellation or shutdown.
 	RejectPolicyBlock RejectPolicy = iota + 1
+	// RejectPolicyReject returns ErrSaturated immediately.
 	RejectPolicyReject
 )
 
+// Option configures one executor before any workers start.
 type Option func(config *Config) error
 
+// Config describes worker count, queue capacity, admission policy and hooks.
+// Hook implementations can be shared across workers and submitters.
 type Config struct {
 	Size         int
 	QueueSize    int
@@ -37,6 +43,8 @@ type Config struct {
 	MetricsSink  Sink
 }
 
+// WithQueueSize sets the number of buffered requests. Zero requires a direct
+// handoff to a worker.
 func WithQueueSize(size int) Option {
 	return func(config *Config) error {
 		if size < 0 {
@@ -47,9 +55,10 @@ func WithQueueSize(size int) Option {
 	}
 }
 
+// WithName sets the executor label used by metric and panic hooks.
 func WithName(name string) Option {
+	name = strings.TrimSpace(name)
 	return func(config *Config) error {
-		name = strings.TrimSpace(name)
 		if name == "" {
 			return fmt.Errorf("%w: executor name is empty", ErrInvalid)
 		}
@@ -58,6 +67,7 @@ func WithName(name string) Option {
 	}
 }
 
+// WithRejectPolicy selects blocking admission or immediate rejection.
 func WithRejectPolicy(policy RejectPolicy) Option {
 	return func(config *Config) error {
 		switch policy {
@@ -70,6 +80,7 @@ func WithRejectPolicy(policy RejectPolicy) Option {
 	}
 }
 
+// WithPanicHandler installs a synchronous panic observer.
 func WithPanicHandler(handler PanicHandler) Option {
 	return func(config *Config) error {
 		config.PanicHandler = handler
@@ -77,6 +88,7 @@ func WithPanicHandler(handler PanicHandler) Option {
 	}
 }
 
+// WithMetricsSink installs a synchronous executor event sink.
 func WithMetricsSink(sink Sink) Option {
 	return func(config *Config) error {
 		config.MetricsSink = sink

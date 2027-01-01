@@ -17,8 +17,12 @@ package core
 import "errors"
 
 var (
-	ErrClosed    = errors.New("pool: closed")
+	// ErrClosed indicates that shutdown has stopped admission.
+	ErrClosed = errors.New("pool: closed")
+	// ErrSaturated indicates that immediate admission was unavailable.
 	ErrSaturated = errors.New("pool: saturated")
-	ErrCanceled  = errors.New("pool: canceled")
-	ErrInvalid   = errors.New("pool: invalid")
+	// ErrCanceled supplies the cause for a cancellation without a custom error.
+	ErrCanceled = errors.New("pool: canceled")
+	// ErrInvalid identifies an invalid option, task or composition input.
+	ErrInvalid = errors.New("pool: invalid")
 )

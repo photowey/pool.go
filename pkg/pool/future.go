@@ -29,7 +29,8 @@ type ResultReader[T any] = internalfuture.ResultReader[T]
 // ObservableFuture supports completion observers.
 type ObservableFuture[T any] = internalfuture.ObservableFuture[T]
 
-// Future is a typed read-only task result.
+// Future is the read-only side of a Promise. Done closes when the result is
+// available, before registered observers finish running.
 type Future[T any] = internalfuture.Future[T]
 
 // View is a non-generic future view for heterogeneous composition.
@@ -38,16 +39,18 @@ type View = internalfuture.View
 // Result is the immutable completion value of a future.
 type Result[T any] = internalfuture.Result[T]
 
-// Observer receives a future completion.
+// Observer receives a result synchronously from the completing goroutine.
+// Registration on an already completed future invokes the observer immediately.
 type Observer[T any] = internalfuture.Observer[T]
 
 // ObserverFunc adapts a named function value to Observer.
 type ObserverFunc[T any] = internalfuture.ObserverFunc[T]
 
-// Subscription removes an observer registration.
+// Subscription revokes a pending registration. Unsubscribe cannot interrupt
+// delivery once completion has claimed the observer.
 type Subscription = internalfuture.Subscription
 
-// Await waits for future to complete or for ctx to be canceled.
+// Await waits for item to complete. Canceling ctx releases only this waiter.
 func Await[T any](ctx context.Context, item Future[T]) (T, error) {
 	return item.Await(ctx)
 }

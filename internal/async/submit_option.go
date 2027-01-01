@@ -31,8 +31,8 @@ type SubmitConfig struct {
 
 // WithTaskName sets the submitted task name.
 func WithTaskName(name string) SubmitOption {
+	name = strings.TrimSpace(name)
 	return func(config *SubmitConfig) error {
-		name = strings.TrimSpace(name)
 		if name == "" {
 			return fmt.Errorf("%w: task name is empty", core.ErrInvalid)
 		}

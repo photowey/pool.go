@@ -16,13 +16,15 @@ package pool
 
 import "github.com/photowey/pool.go/internal/core"
 
-// Sink receives executor metrics.
+// Sink receives synchronous executor metrics. Submitters and workers can call
+// OnMetric concurrently, so hooks must be safe for concurrent use.
 type Sink = core.Sink
 
 // Metric describes an executor event.
 type Metric = core.Metric
 
-// PanicHandler receives recovered task panic notifications.
+// PanicHandler receives panics recovered by Fixed from runnable tasks, queued
+// cancellation callbacks and metric sinks. Typed task panics reach their Future.
 type PanicHandler = core.PanicHandler
 
 // PanicHandlerFunc adapts a named function value to PanicHandler.

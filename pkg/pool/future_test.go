@@ -72,14 +72,45 @@ func TestFutureObserversRunForLateAndEarlySubscribers(t *testing.T) {
 	early := make(chan int, 1)
 	late := make(chan int, 1)
 
-	promise.Future().Observe(valueObserver{values: early})
+	promise.Future().Observe(valueObserver{
+		values: early,
+	})
 	if !promise.Complete(42) {
 		t.Fatal("complete returned false")
 	}
-	promise.Future().Observe(valueObserver{values: late})
+	promise.Future().Observe(valueObserver{
+		values: late,
+	})
 
 	wantObserverValue(t, early, 42)
 	wantObserverValue(t, late, 42)
+}
+
+func TestPromiseNotifiesEveryObserverBeforePropagatingPanic(t *testing.T) {
+	promise := pool.NewPromise[int]()
+	future := promise.Future()
+	combined := pool.All(future)
+	var calls int
+	for range 2 {
+		future.Observe(pool.ObserverFunc[int](func(pool.Result[int]) {
+			calls++
+			panic(calls)
+		}))
+	}
+	func() {
+		defer func() {
+			if got := recover(); got != 1 {
+				t.Errorf("panic = %v, want the first observer panic", got)
+			}
+		}()
+		promise.Complete(42)
+	}()
+	if calls != 2 {
+		t.Errorf("observer calls = %d, want 2", calls)
+	}
+	if result, ok := combined.Result(); !ok || !result.OK() || len(result.Value) != 1 || result.Value[0] != 42 {
+		t.Errorf("aggregate = %+v, ready = %t, want [42]", result, ok)
+	}
 }
 
 func TestAllAndAnyComposition(t *testing.T) {
@@ -143,7 +174,9 @@ func TestCompositionHandlesConcurrentCompletion(t *testing.T) {
 func TestCompositionNormalizesCustomCanceledResults(t *testing.T) {
 	ctx := context.Background()
 	canceled := completedView[int]{
-		result: pool.Result[int]{Canceled: true},
+		result: pool.Result[int]{
+			Canceled: true,
+		},
 	}
 	succeeded := pool.Completed(7)
 
@@ -286,4 +319,27 @@ type completedSubscription struct{}
 
 func (completedSubscription) Unsubscribe() bool {
 	return false
+}
+
+func TestSubscriptionRevokesPendingObserver(t *testing.T) {
+	promise := pool.NewPromise[int]()
+	future := promise.Future()
+	called := 0
+	observe := pool.ObserverFunc[int](func(pool.Result[int]) {
+		called++
+	})
+	subscription := future.Observe(observe)
+	if !subscription.Unsubscribe() {
+		t.Fatal("failed to revoke pending observer")
+	}
+	if !subscription.Unsubscribe() {
+		t.Fatal("repeated unsubscribe should be idempotent")
+	}
+	promise.Complete(42)
+	if called != 0 {
+		t.Fatal("unsubscribed observer received a completion")
+	}
+	if late := future.Observe(observe); late.Unsubscribe() || called != 1 {
+		t.Fatal("late observer should run immediately without a registration")
+	}
 }

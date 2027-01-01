@@ -34,7 +34,9 @@ func ExampleNewPromise() {
 	promise := pool.NewPromise[string]()
 	created := promise.Future()
 
-	producer := exampleExternalProducer{value: "indexed"}
+	producer := exampleExternalProducer{
+		value: "indexed",
+	}
 	go producer.Complete(promise)
 
 	value, err := created.Await(ctx)

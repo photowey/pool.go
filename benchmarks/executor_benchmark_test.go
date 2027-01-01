@@ -17,56 +17,24 @@ package benchmarks
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/photowey/pool.go/pkg/pool"
 )
 
-func BenchmarkFutureAwaitCompleted(b *testing.B) {
-	ctx := context.Background()
-	completed := pool.Completed(42)
-
-	b.ReportAllocs()
-	for b.Loop() {
-		value, err := completed.Await(ctx)
-		if err != nil {
-			b.Fatalf("await: %v", err)
-		}
-		if value != 42 {
-			b.Fatalf("value = %d, want 42", value)
-		}
-	}
-}
-
-func BenchmarkPromiseComplete(b *testing.B) {
-	b.ReportAllocs()
-	for b.Loop() {
-		promise := pool.NewPromise[int]()
-		if !promise.Complete(42) {
-			b.Fatal("complete returned false")
-		}
-	}
-}
-
 func BenchmarkExecutorExecuteFixed(b *testing.B) {
-	ctx := context.Background()
-	executor, err := pool.NewFixed(
-		2,
-		pool.WithQueueSize(1024),
-	)
-	if err != nil {
-		b.Fatalf("new fixed pool: %v", err)
-	}
-	b.Cleanup(benchmarkExecutorCleanup{
-		b:        b,
-		executor: executor,
-	}.cleanup)
-
+	executor := newBenchmarkExecutor(b)
 	done := make(chan struct{}, 1)
-	task := benchmarkSignalTask{done: done}
+	request := pool.ExecuteRequest{
+		Context: context.Background(),
+		Task: pool.RunnableFunc(func(context.Context) {
+			done <- struct{}{}
+		}),
+	}
 
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := executor.Execute(pool.ExecuteRequest{Context: ctx, Task: task}); err != nil {
+		if err := executor.Execute(request); err != nil {
 			b.Fatalf("execute: %v", err)
 		}
 		<-done
@@ -74,20 +42,11 @@ func BenchmarkExecutorExecuteFixed(b *testing.B) {
 }
 
 func BenchmarkExecutorSubmitFixed(b *testing.B) {
+	executor := newBenchmarkExecutor(b)
 	ctx := context.Background()
-	executor, err := pool.NewFixed(
-		2,
-		pool.WithQueueSize(1024),
-	)
-	if err != nil {
-		b.Fatalf("new fixed pool: %v", err)
-	}
-	b.Cleanup(benchmarkExecutorCleanup{
-		b:        b,
-		executor: executor,
-	}.cleanup)
-
-	task := benchmarkIntTask{value: 42}
+	task := pool.Func[int](func(context.Context) (int, error) {
+		return 42, nil
+	})
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -95,48 +54,27 @@ func BenchmarkExecutorSubmitFixed(b *testing.B) {
 		if err != nil {
 			b.Fatalf("submit: %v", err)
 		}
-		if _, err := submitted.Await(ctx); err != nil {
-			b.Fatalf("await: %v", err)
+		value, err := submitted.Await(ctx)
+		if err != nil || value != 42 {
+			b.Fatalf("await = (%d, %v), want (42, nil)", value, err)
 		}
 	}
 }
 
-type benchmarkSignalTask struct {
-	done chan<- struct{}
-}
+func newBenchmarkExecutor(b *testing.B) *pool.Fixed {
+	b.Helper()
 
-func (task benchmarkSignalTask) Run(context.Context) {
-	task.done <- struct{}{}
-}
-
-type benchmarkExecutorCleanup struct {
-	b        *testing.B
-	executor pool.Executor
-}
-
-func (c benchmarkExecutorCleanup) cleanup() {
-	if err := c.executor.Shutdown(context.Background()); err != nil {
-		c.b.Fatalf("shutdown fixed pool: %v", err)
+	executor, err := pool.NewFixed(2, pool.WithQueueSize(1024))
+	if err != nil {
+		b.Fatalf("new fixed pool: %v", err)
 	}
-}
-
-type benchmarkIntTask struct {
-	value int
-}
-
-func (task benchmarkIntTask) Execute(context.Context) (int, error) {
-	return task.value, nil
-}
-
-func BenchmarkFutureAllOf(b *testing.B) {
-	first := pool.Completed(1)
-	second := pool.Completed(2)
-
-	b.ReportAllocs()
-	for b.Loop() {
-		values := pool.All(first, second)
-		if _, err := values.Await(context.Background()); err != nil {
-			b.Fatalf("await: %v", err)
+	b.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := executor.Shutdown(ctx); err != nil {
+			b.Errorf("shutdown fixed pool: %v", err)
 		}
-	}
+	})
+
+	return executor
 }

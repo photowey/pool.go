@@ -16,124 +16,92 @@ package future
 
 import (
 	"errors"
+	"fmt"
 	"sync"
+
+	"github.com/photowey/pool.go/internal/core"
 )
 
-type allOfObserver struct {
-	mu        *sync.Mutex
-	remaining *int
-	joined    *error
-	canceled  *bool
-	promise   Promise[struct{}]
+// An aggregate owns one countdown. Only the observer that reaches zero may
+// publish a result. Publication invokes user code, so it must happen unlocked.
+type aggregate[T any] struct {
+	promise Promise[T]
+
+	mu        sync.Mutex
+	remaining int
+	joined    error
+	canceled  bool
 }
 
-var _ Observer[any] = allOfObserver{}
-
-func (observer allOfObserver) OnFutureComplete(result Result[any]) {
-	observer.mu.Lock()
-	defer observer.mu.Unlock()
-	if result.Canceled {
-		*observer.canceled = true
+func newAggregate[T any, F View](inputs []F) *aggregate[T] {
+	group := &aggregate[T]{
+		promise:   NewPromise[T](),
+		remaining: len(inputs),
 	}
-	if err := resultError(result); err != nil {
-		*observer.joined = errors.Join(*observer.joined, err)
-	}
-	*observer.remaining--
-	completeAllOf(
-		observer.promise,
-		*observer.remaining,
-		*observer.joined,
-		*observer.canceled,
-	)
-}
-
-type allObserver[T any] struct {
-	mu          *sync.Mutex
-	remaining   *int
-	joined      *error
-	canceled    *bool
-	values      []T
-	resultIndex int
-	promise     Promise[[]T]
-}
-
-var _ Observer[any] = allObserver[any]{}
-
-func (observer allObserver[T]) OnFutureComplete(result Result[T]) {
-	observer.mu.Lock()
-	defer observer.mu.Unlock()
-	if result.OK() {
-		observer.values[observer.resultIndex] = result.Value
-	}
-	if result.Canceled {
-		*observer.canceled = true
-	}
-	if err := resultError(result); err != nil {
-		*observer.joined = errors.Join(*observer.joined, err)
-	}
-	*observer.remaining--
-	if *observer.remaining > 0 {
-		return
-	}
-	if *observer.joined != nil {
-		if *observer.canceled {
-			observer.promise.Cancel(*observer.joined)
-			return
+	// Validate before registering observers, which can fire synchronously.
+	for _, input := range inputs {
+		if any(input) == nil {
+			group.joined = errors.Join(group.joined, fmt.Errorf("%w: future is nil", core.ErrInvalid))
+			group.remaining--
 		}
-		observer.promise.Fail(*observer.joined)
+	}
+	if len(inputs) == 0 {
+		group.promise.Fail(fmt.Errorf("%w: no futures", core.ErrInvalid))
+	} else if group.remaining == 0 {
+		group.promise.Fail(group.joined)
+	}
+	return group
+}
+
+func (g *aggregate[T]) finishAll(value T, err error, canceled bool) {
+	g.mu.Lock()
+	if err != nil {
+		g.joined = errors.Join(g.joined, err)
+	}
+	g.canceled = g.canceled || canceled
+	g.remaining--
+	last := g.remaining == 0
+	g.mu.Unlock()
+
+	if !last {
 		return
 	}
-	observer.promise.Complete(observer.values)
+	switch {
+	case g.canceled:
+		g.promise.Cancel(g.joined)
+	case g.joined != nil:
+		g.promise.Fail(g.joined)
+	default:
+		g.promise.Complete(value)
+	}
 }
 
-type anyOfObserver struct {
-	mu        *sync.Mutex
-	remaining *int
-	joined    *error
-	promise   Promise[any]
-}
-
-var _ Observer[any] = anyOfObserver{}
-
-func (observer anyOfObserver) OnFutureComplete(result Result[any]) {
-	observer.mu.Lock()
-	defer observer.mu.Unlock()
-	if promiseCompleted(observer.promise.Future()) {
+func (g *aggregate[T]) firstSuccess(result Result[T]) {
+	g.mu.Lock()
+	if g.remaining == 0 {
+		g.mu.Unlock()
 		return
 	}
 	if result.OK() {
-		observer.promise.Complete(result.Value)
+		g.remaining = 0
+		g.joined = nil
+		g.mu.Unlock()
+		g.promise.Complete(result.Value)
 		return
 	}
-	*observer.joined = errors.Join(*observer.joined, resultError(result))
-	*observer.remaining--
-	if *observer.remaining == 0 {
-		completeAnyOf(observer.promise, *observer.joined)
-	}
-}
 
-type anyObserver[T any] struct {
-	mu        *sync.Mutex
-	remaining *int
-	joined    *error
-	promise   Promise[T]
-}
+	g.joined = errors.Join(g.joined, ResultError(result))
+	g.canceled = g.canceled || result.Canceled
+	g.remaining--
+	last := g.remaining == 0
+	g.mu.Unlock()
 
-var _ Observer[any] = anyObserver[any]{}
-
-func (observer anyObserver[T]) OnFutureComplete(result Result[T]) {
-	observer.mu.Lock()
-	defer observer.mu.Unlock()
-	if promiseCompleted(observer.promise.Future()) {
+	if !last {
 		return
 	}
-	if result.OK() {
-		observer.promise.Complete(result.Value)
+	if g.canceled || errors.Is(g.joined, core.ErrCanceled) {
+		g.promise.Cancel(g.joined)
 		return
 	}
-	*observer.joined = errors.Join(*observer.joined, resultError(result))
-	*observer.remaining--
-	if *observer.remaining == 0 {
-		completeAny(observer.promise, *observer.joined)
-	}
+	g.promise.Fail(g.joined)
 }

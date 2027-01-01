@@ -12,6 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package pool provides bounded execution, typed futures, producer-owned
-// promises, and executor-backed asynchronous composition.
+// Package pool runs tasks on caller-owned executors and exposes typed results
+// through futures. NewFixed starts a bounded set of workers. By default a
+// submission waits for a worker to accept it. WithQueueSize adds buffering
+// and WithRejectPolicy selects how to handle a full queue.
+//
+// Use Executor.Execute for a Runnable or Submit for an Executable that
+// produces a value. Keep a Promise with its producer and share its Future
+// with readers. Canceling an Await context releases only that waiter.
+//
+// Observers run synchronously. ThenApply, ThenCompose and Exceptionally
+// submit work to the supplied executor from an observer. Give continuations
+// room to enter the queue or use RejectPolicyReject when a submitting worker
+// could otherwise block its own progress.
+//
+// The owner calls Shutdown to stop admission and drain accepted work.
+// A shutdown deadline bounds the wait. Running tasks observe their own
+// request contexts, and later Shutdown calls can wait for the same drain.
 package pool

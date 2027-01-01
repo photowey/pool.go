@@ -23,34 +23,20 @@ import (
 	"github.com/photowey/pool.go/internal/core"
 )
 
-// Fixed runs tasks on a bounded goroutine pool.
+// Fixed owns a bounded request queue and a fixed number of workers.
+// A Fixed must be constructed by NewFixed and must not be copied.
 type Fixed struct {
 	config core.Config
-	tasks  chan workItem
+	tasks  chan core.ExecuteRequest
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-
-	executeMu sync.RWMutex
+	executeMu sync.RWMutex // Readers send requests. The writer closes the queue.
 	closed    atomic.Bool
+	stopping  chan struct{}
+	workers   atomic.Int64
+	drained   chan struct{}
 }
 
 var _ core.Executor = (*Fixed)(nil)
-
-type workItem struct {
-	request core.ExecuteRequest
-}
-
-type shutdownWaitTask struct {
-	wg   *sync.WaitGroup
-	done chan<- struct{}
-}
-
-func (t shutdownWaitTask) run() {
-	t.wg.Wait()
-	close(t.done)
-}
 
 // NewFixed creates and starts a fixed-size goroutine pool.
 func NewFixed(size int, opts ...core.Option) (*Fixed, error) {
@@ -75,14 +61,13 @@ func NewFixed(size int, opts ...core.Option) (*Fixed, error) {
 		return nil, fmt.Errorf("%w: queue size is negative", core.ErrInvalid)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	exec := &Fixed{
-		config: config,
-		tasks:  make(chan workItem, config.QueueSize),
-		ctx:    ctx,
-		cancel: cancel,
+		config:   config,
+		tasks:    make(chan core.ExecuteRequest, config.QueueSize),
+		stopping: make(chan struct{}),
+		drained:  make(chan struct{}),
 	}
-	exec.wg.Add(config.Size)
+	exec.workers.Store(int64(config.Size))
 	for range config.Size {
 		go exec.runLoop()
 	}
@@ -90,7 +75,8 @@ func NewFixed(size int, opts ...core.Option) (*Fixed, error) {
 	return exec, nil
 }
 
-// Execute runs a task according to the configured reject policy.
+// Execute admits one request under the queue policy. A nil error means the
+// executor accepted the task. A queued request can still be canceled.
 func (e *Fixed) Execute(request core.ExecuteRequest) error {
 	if request.Context == nil {
 		request.Context = context.Background()
@@ -105,59 +91,62 @@ func (e *Fixed) Execute(request core.ExecuteRequest) error {
 		return core.ErrClosed
 	}
 
+	// Hooks may call back into Shutdown. Release the send lock first.
+	err := e.enqueue(request)
+	switch err {
+	case nil:
+		e.emitMetric("task_accepted", request, nil, 0)
+	case core.ErrClosed:
+		return err
+	default:
+		e.emitMetric("task_rejected", request, err, 0)
+	}
+	return err
+}
+
+func (e *Fixed) enqueue(request core.ExecuteRequest) error {
 	e.executeMu.RLock()
 	defer e.executeMu.RUnlock()
 	if e.closed.Load() {
 		return core.ErrClosed
 	}
 
-	task := workItem{request: request}
 	switch e.config.RejectPolicy {
 	case core.RejectPolicyReject:
 		select {
-		case e.tasks <- task:
-			e.emitMetric("task_accepted", request, nil, 0)
+		case e.tasks <- request:
 			return nil
 		default:
-			e.emitMetric("task_rejected", request, core.ErrSaturated, 0)
 			return core.ErrSaturated
 		}
 	default:
 		select {
-		case e.tasks <- task:
-			e.emitMetric("task_accepted", request, nil, 0)
+		case e.tasks <- request:
 			return nil
 		case <-request.Context.Done():
-			err := request.Context.Err()
-			e.emitMetric("task_rejected", request, err, 0)
-			return err
-		case <-e.ctx.Done():
+			return request.Context.Err()
+		case <-e.stopping:
 			return core.ErrClosed
 		}
 	}
 }
 
-// Shutdown stops accepting tasks and waits for execution loops to exit.
+// Shutdown closes admission and waits for workers to drain accepted requests.
+// Canceling ctx ends only this wait. Later calls can wait for the same drain.
 func (e *Fixed) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if e.closed.CompareAndSwap(false, true) {
-		e.cancel()
+		// Wake blocked senders before waiting for exclusive queue access.
+		close(e.stopping)
 		e.executeMu.Lock()
 		close(e.tasks)
 		e.executeMu.Unlock()
 	}
 
-	done := make(chan struct{})
-	task := shutdownWaitTask{
-		wg:   &e.wg,
-		done: done,
-	}
-	go task.run()
-
 	select {
-	case <-done:
+	case <-e.drained:
 		e.emitMetric("executor_shutdown", core.ExecuteRequest{}, nil, 0)
 		return nil
 	case <-ctx.Done():

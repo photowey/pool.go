@@ -16,7 +16,9 @@ package pool
 
 import internalfuture "github.com/photowey/pool.go/internal/future"
 
-// Promise owns completion of a Future.
+// Promise owns completion of a Future. Complete, Fail and Cancel may race.
+// The winning call publishes the result and returns true. If an observer
+// panics, the call propagates the first panic after notifying all observers.
 type Promise[T any] = internalfuture.Promise[T]
 
 // NewPromise creates an incomplete promise.
@@ -29,12 +31,12 @@ func Completed[T any](value T) Future[T] {
 	return internalfuture.Completed(value)
 }
 
-// Failed creates a future that already completed with err.
+// Failed returns a completed failure, using ErrInvalid if err is nil.
 func Failed[T any](err error) Future[T] {
 	return internalfuture.Failed[T](err)
 }
 
-// Canceled creates a future that already completed as canceled.
+// Canceled returns a canceled future, using ErrCanceled if cause is nil.
 func Canceled[T any](cause error) Future[T] {
 	return internalfuture.Canceled[T](cause)
 }

@@ -52,7 +52,10 @@ func (t validateOrderTask) Execute(context.Context) (stepResult, error) {
 		return stepResult{}, fmt.Errorf("order %d has no customer", t.order.id)
 	}
 
-	return stepResult{name: "validate", value: 1}, nil
+	return stepResult{
+		name:  "validate",
+		value: 1,
+	}, nil
 }
 
 type priceOrderTask struct {
@@ -128,15 +131,23 @@ func main() {
 		customer: "Ada",
 	}
 
-	validateFuture := mustSubmit(ctx, executor, validateOrderTask{order: current})
-	priceFuture := mustSubmit(ctx, executor, priceOrderTask{order: current})
-	reserveFuture := mustSubmit(ctx, executor, reserveInventoryTask{order: current})
+	validateFuture := mustSubmit(ctx, executor, validateOrderTask{
+		order: current,
+	})
+	priceFuture := mustSubmit(ctx, executor, priceOrderTask{
+		order: current,
+	})
+	reserveFuture := mustSubmit(ctx, executor, reserveInventoryTask{
+		order: current,
+	})
 	stepsFuture := pool.All(validateFuture, priceFuture, reserveFuture)
 	receiptFuture, err := pool.ThenApply(
 		ctx,
 		executor,
 		stepsFuture,
-		receiptTask{orderID: current.id},
+		receiptTask{
+			orderID: current.id,
+		},
 		pool.WithTaskName("build-receipt"),
 	)
 	if err != nil {
@@ -144,7 +155,9 @@ func main() {
 	}
 
 	indexedPromise := pool.NewPromise[string]()
-	producer := externalPromiseProducer{orderID: current.id}
+	producer := externalPromiseProducer{
+		orderID: current.id,
+	}
 	go producer.CompleteAfter(indexedPromise, time.Millisecond)
 
 	indexFuture := indexedPromise.Future()

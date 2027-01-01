@@ -19,14 +19,18 @@ import (
 	"fmt"
 )
 
+// Executable returns either a value or an error for a typed submission.
+// Once execution starts the task owns cooperation with context cancellation.
 type Executable[T any] interface {
 	Execute(ctx context.Context) (T, error)
 }
 
+// Func adapts a context-aware function to Executable.
 type Func[T any] func(ctx context.Context) (T, error)
 
 var _ Executable[any] = Func[any](nil)
 
+// Execute invokes fn or returns an error wrapping ErrInvalid for a nil function.
 func (fn Func[T]) Execute(ctx context.Context) (T, error) {
 	if fn == nil {
 		var zero T

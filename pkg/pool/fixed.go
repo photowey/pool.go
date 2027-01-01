@@ -16,10 +16,12 @@ package pool
 
 import "github.com/photowey/pool.go/internal/fixed"
 
-// Fixed runs tasks on a bounded goroutine pool.
+// Fixed runs tasks on a bounded goroutine pool. Shutdown drains accepted work.
+// Callers can retry Shutdown after a timeout to wait for the remaining workers.
 type Fixed = fixed.Fixed
 
-// NewFixed creates and starts a fixed-size goroutine pool.
+// NewFixed starts size workers. The default queue is unbuffered and admission
+// blocks until a worker accepts, the request is canceled or shutdown starts.
 func NewFixed(size int, opts ...Option) (*Fixed, error) {
 	return fixed.NewFixed(size, opts...)
 }

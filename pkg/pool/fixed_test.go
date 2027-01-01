@@ -17,6 +17,7 @@ package pool_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,7 +136,9 @@ func TestFixedCancelsQueuedTaskBeforeRun(t *testing.T) {
 	canceled := make(chan error, 1)
 	if err := executor.Execute(pool.ExecuteRequest{
 		Context: ctx,
-		Task:    fixedCanceledTask{canceled: canceled},
+		Task: fixedCanceledTask{
+			canceled: canceled,
+		},
 	}); err != nil {
 		close(release)
 		t.Fatalf("execute queued: %v", err)
@@ -149,8 +152,12 @@ func TestFixedCancelsQueuedTaskBeforeRun(t *testing.T) {
 }
 
 func TestFixedEmitsMetricsAndPanicRequest(t *testing.T) {
-	metricsSink := fixedMetricRecorder{metrics: make(chan pool.Metric, 8)}
-	panicHandler := fixedPanicRecorder{requests: make(chan pool.PanicRequest, 1)}
+	metricsSink := fixedMetricRecorder{
+		metrics: make(chan pool.Metric, 8),
+	}
+	panicHandler := fixedPanicRecorder{
+		requests: make(chan pool.PanicRequest, 1),
+	}
 	executor, err := pool.NewFixed(
 		1,
 		pool.WithQueueSize(1),
@@ -209,4 +216,59 @@ func hasMetricKind(metrics <-chan pool.Metric, kind string) bool {
 			return false
 		}
 	}
+}
+
+func TestShutdownCanBeRetriedWhileDraining(t *testing.T) {
+	exec, err := pool.NewFixed(1, pool.WithQueueSize(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shutdownFixed(t, exec)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() {
+		close(release)
+	})
+	defer unblock()
+	err = exec.Execute(pool.ExecuteRequest{
+		Task: fixedBlockingTask{
+			started: started,
+			release: release,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+
+	queued, err := pool.Submit(t.Context(), exec, intValueTask{
+		value: 42,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := exec.Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted shutdown = %v", err)
+	}
+	if err := exec.Execute(pool.ExecuteRequest{
+		Task: pool.Noop{},
+	}); !errors.Is(err, pool.ErrClosed) {
+		t.Fatalf("execute during drain = %v", err)
+	}
+
+	var waiters sync.WaitGroup
+	for range 8 {
+		waiters.Go(func() {
+			if err := exec.Shutdown(t.Context()); err != nil {
+				t.Errorf("waiting for drain: %v", err)
+			}
+			if result, ready := queued.Result(); !ready || result.Value != 42 {
+				t.Errorf("queued result = %+v, ready = %t", result, ready)
+			}
+		})
+	}
+	unblock()
+	waiters.Wait()
 }

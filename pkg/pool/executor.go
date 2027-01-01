@@ -16,8 +16,10 @@ package pool
 
 import "github.com/photowey/pool.go/internal/core"
 
-// Executor accepts runnable tasks and owns their execution strategy.
+// Executor owns admission, scheduling and shutdown. Execute reports whether
+// a request was accepted. Shutdown stops admission and bounds the caller's wait.
 type Executor = core.Executor
 
-// ExecuteRequest describes a runnable task execution request.
+// ExecuteRequest binds a Runnable to its context and an optional task name.
+// Fixed treats a nil context as context.Background().
 type ExecuteRequest = core.ExecuteRequest

@@ -14,6 +14,8 @@
 
 package future
 
+import "github.com/photowey/pool.go/internal/core"
+
 // Result is the immutable completion value of a future.
 type Result[T any] struct {
 	Value    T
@@ -24,4 +26,21 @@ type Result[T any] struct {
 // OK reports whether the result completed successfully.
 func (r Result[T]) OK() bool {
 	return r.Err == nil && !r.Canceled
+}
+
+// ResultError supplies a cause when a custom future reports cancellation
+// through the flag alone. A caller-supplied cause always takes precedence.
+func ResultError[T any](result Result[T]) error {
+	if result.Canceled && result.Err == nil {
+		return core.ErrCanceled
+	}
+	return result.Err
+}
+
+func (r Result[T]) untyped() Result[any] {
+	return Result[any]{
+		Value:    r.Value,
+		Err:      r.Err,
+		Canceled: r.Canceled,
+	}
 }

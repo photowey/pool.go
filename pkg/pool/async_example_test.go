@@ -41,7 +41,10 @@ func (t exampleValidateTask) Execute(context.Context) (exampleOrderStep, error) 
 		return exampleOrderStep{}, fmt.Errorf("order %d has no items", t.order.id)
 	}
 
-	return exampleOrderStep{name: "validate", value: 1}, nil
+	return exampleOrderStep{
+		name:  "validate",
+		value: 1,
+	}, nil
 }
 
 type examplePriceTask struct {
@@ -92,7 +95,9 @@ func ExampleSubmit_orderWorkflow() {
 	validateFuture, err := pool.Submit(
 		ctx,
 		executor,
-		exampleValidateTask{order: order},
+		exampleValidateTask{
+			order: order,
+		},
 		pool.WithTaskName("validate"),
 	)
 	if err != nil {
@@ -101,7 +106,9 @@ func ExampleSubmit_orderWorkflow() {
 	priceFuture, err := pool.Submit(
 		ctx,
 		executor,
-		examplePriceTask{order: order},
+		examplePriceTask{
+			order: order,
+		},
 		pool.WithTaskName("price"),
 	)
 	if err != nil {
@@ -113,7 +120,9 @@ func ExampleSubmit_orderWorkflow() {
 		ctx,
 		executor,
 		stepsFuture,
-		exampleReceiptTask{orderID: order.id},
+		exampleReceiptTask{
+			orderID: order.id,
+		},
 	)
 	if err != nil {
 		panic(err)

@@ -14,217 +14,70 @@
 
 package future
 
-import (
-	"errors"
-	"fmt"
-	"sync"
-
-	"github.com/photowey/pool.go/internal/core"
-)
-
-// AllOf completes when every future completes successfully.
+// AllOf waits for every input, joining failures and cancellation causes.
+// An empty set of inputs succeeds immediately.
 func AllOf(futures ...View) Future[struct{}] {
-	promise := NewPromise[struct{}]()
 	if len(futures) == 0 {
-		promise.Complete(struct{}{})
-		return promise.Future()
+		return Completed(struct{}{})
 	}
 
-	active := make([]View, 0, len(futures))
-	var joined error
+	group := newAggregate[struct{}](futures)
+	observe := ObserverFunc[any](func(result Result[any]) {
+		group.finishAll(struct{}{}, ResultError(result), result.Canceled)
+	})
 	for _, item := range futures {
-		if item == nil {
-			joined = errors.Join(joined, fmt.Errorf("%w: future is nil", core.ErrInvalid))
-			continue
+		if item != nil {
+			item.ObserveAny(observe)
 		}
-		active = append(active, item)
 	}
-	if len(active) == 0 {
-		promise.Fail(joined)
-		return promise.Future()
-	}
-
-	var mu sync.Mutex
-	remaining := len(active)
-	var canceled bool
-	for _, item := range active {
-		item.ObserveAny(allOfObserver{
-			mu:        &mu,
-			remaining: &remaining,
-			joined:    &joined,
-			canceled:  &canceled,
-			promise:   promise,
-		})
-	}
-
-	return promise.Future()
+	return group.promise.Future()
 }
 
-func completeAllOf(
-	promise Promise[struct{}],
-	remaining int,
-	err error,
-	canceled bool,
-) {
-	if remaining > 0 {
-		return
-	}
-	if err != nil {
-		if canceled {
-			promise.Cancel(err)
-			return
-		}
-		promise.Fail(err)
-		return
-	}
-	promise.Complete(struct{}{})
-}
-
-// All completes with all values in input order when every future succeeds.
+// All collects successful results in input order and waits for every input
+// before reporting a joined error.
 func All[T any](futures ...Future[T]) Future[[]T] {
-	promise := NewPromise[[]T]()
+	values := make([]T, len(futures))
 	if len(futures) == 0 {
-		promise.Complete([]T{})
-		return promise.Future()
+		return Completed(values)
 	}
 
-	active := make([]Future[T], 0, len(futures))
-	indexes := make([]int, 0, len(futures))
-	values := make([]T, len(futures))
-	var joined error
+	group := newAggregate[[]T](futures)
 	for index, item := range futures {
 		if item == nil {
-			joined = errors.Join(joined, fmt.Errorf("%w: future is nil", core.ErrInvalid))
 			continue
 		}
-		active = append(active, item)
-		indexes = append(indexes, index)
+		item.Observe(ObserverFunc[T](func(result Result[T]) {
+			// Each registration owns one slot. finishAll publishes the slice
+			// after every writer has passed through the group's mutex.
+			if result.OK() {
+				values[index] = result.Value
+			}
+			group.finishAll(values, ResultError(result), result.Canceled)
+		}))
 	}
-	if len(active) == 0 {
-		promise.Fail(joined)
-		return promise.Future()
-	}
-
-	var mu sync.Mutex
-	remaining := len(active)
-	var canceled bool
-	for activeIndex, item := range active {
-		resultIndex := indexes[activeIndex]
-		item.Observe(allObserver[T]{
-			mu:          &mu,
-			remaining:   &remaining,
-			joined:      &joined,
-			canceled:    &canceled,
-			values:      values,
-			resultIndex: resultIndex,
-			promise:     promise,
-		})
-	}
-
-	return promise.Future()
+	return group.promise.Future()
 }
 
-// AnyOf completes with the first successful future result.
+// AnyOf returns the first successful value across heterogeneous inputs.
 func AnyOf(futures ...View) Future[any] {
-	promise := NewPromise[any]()
-	if len(futures) == 0 {
-		promise.Fail(fmt.Errorf("%w: no futures", core.ErrInvalid))
-		return promise.Future()
-	}
-
-	active := make([]View, 0, len(futures))
-	var joined error
+	group := newAggregate[any](futures)
+	observe := ObserverFunc[any](group.firstSuccess)
 	for _, item := range futures {
-		if item == nil {
-			joined = errors.Join(joined, fmt.Errorf("%w: future is nil", core.ErrInvalid))
-			continue
+		if item != nil {
+			item.ObserveAny(observe)
 		}
-		active = append(active, item)
 	}
-	if len(active) == 0 {
-		promise.Fail(joined)
-		return promise.Future()
-	}
-
-	var mu sync.Mutex
-	remaining := len(active)
-	for _, item := range active {
-		item.ObserveAny(anyOfObserver{
-			mu:        &mu,
-			remaining: &remaining,
-			joined:    &joined,
-			promise:   promise,
-		})
-	}
-
-	return promise.Future()
+	return group.promise.Future()
 }
 
-// Any completes with the first successful future result.
+// Any returns the first successful value or the joined errors if none succeed.
 func Any[T any](futures ...Future[T]) Future[T] {
-	promise := NewPromise[T]()
-	if len(futures) == 0 {
-		promise.Fail(fmt.Errorf("%w: no futures", core.ErrInvalid))
-		return promise.Future()
-	}
-
-	active := make([]Future[T], 0, len(futures))
-	var joined error
+	group := newAggregate[T](futures)
+	observe := ObserverFunc[T](group.firstSuccess)
 	for _, item := range futures {
-		if item == nil {
-			joined = errors.Join(joined, fmt.Errorf("%w: future is nil", core.ErrInvalid))
-			continue
+		if item != nil {
+			item.Observe(observe)
 		}
-		active = append(active, item)
 	}
-	if len(active) == 0 {
-		promise.Fail(joined)
-		return promise.Future()
-	}
-
-	var mu sync.Mutex
-	remaining := len(active)
-	for _, item := range active {
-		item.Observe(anyObserver[T]{
-			mu:        &mu,
-			remaining: &remaining,
-			joined:    &joined,
-			promise:   promise,
-		})
-	}
-
-	return promise.Future()
-}
-
-func promiseCompleted[T any](future Future[T]) bool {
-	_, ok := future.Result()
-
-	return ok
-}
-
-func completeAnyOf(promise Promise[any], err error) {
-	if errors.Is(err, core.ErrCanceled) {
-		promise.Cancel(err)
-		return
-	}
-	promise.Fail(err)
-}
-
-func completeAny[T any](promise Promise[T], err error) {
-	if errors.Is(err, core.ErrCanceled) {
-		promise.Cancel(err)
-		return
-	}
-	promise.Fail(err)
-}
-
-func resultError[T any](result Result[T]) error {
-	if result.Canceled && result.Err == nil {
-		return core.ErrCanceled
-	}
-	if result.Err == nil && !result.OK() {
-		return core.ErrInvalid
-	}
-
-	return result.Err
+	return group.promise.Future()
 }

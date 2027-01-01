@@ -14,17 +14,14 @@
 
 package future
 
-import "sync"
-
-// Subscription removes an observer registration.
+// Subscription revokes a pending registration. Completion may already have
+// claimed the observer when Unsubscribe runs.
 type Subscription interface {
 	Unsubscribe() bool
 }
 
 type futureSubscription[T any] struct {
-	once      sync.Once
-	state     *futureState[T]
-	isRemoved bool
+	state *futureState[T]
 }
 
 var (
@@ -33,19 +30,10 @@ var (
 )
 
 func (s *futureSubscription[T]) Unsubscribe() bool {
-	s.once.Do(s.unsubscribe)
-
-	return s.isRemoved
-}
-
-func (s *futureSubscription[T]) unsubscribe() {
-	s.isRemoved = true
 	s.state.mu.Lock()
-	defer s.state.mu.Unlock()
-	if s.state.observers == nil {
-		return
-	}
 	delete(s.state.observers, s)
+	s.state.mu.Unlock()
+	return true
 }
 
 type noopSubscription struct{}

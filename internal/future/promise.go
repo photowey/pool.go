@@ -16,7 +16,8 @@ package future
 
 import "github.com/photowey/pool.go/internal/core"
 
-// Promise owns completion of a Future.
+// Promise owns completion of a Future. Complete, Fail and Cancel race safely.
+// Only the call that publishes the result returns true.
 type Promise[T any] interface {
 	Future() Future[T]
 	Complete(value T) bool
@@ -32,7 +33,9 @@ var _ Promise[any] = (*promise[any])(nil)
 
 // NewPromise creates an incomplete promise.
 func NewPromise[T any]() Promise[T] {
-	return &promise[T]{state: newFutureState[T]()}
+	return &promise[T]{
+		state: newFutureState[T](),
+	}
 }
 
 // Completed creates a future that already completed successfully.
@@ -61,12 +64,16 @@ func Canceled[T any](cause error) Future[T] {
 
 // Future returns the read-only future view.
 func (p *promise[T]) Future() Future[T] {
-	return promiseFuture[T]{state: p.state}
+	return promiseFuture[T]{
+		state: p.state,
+	}
 }
 
 // Complete completes the promise with a value.
 func (p *promise[T]) Complete(value T) bool {
-	return p.complete(Result[T]{Value: value})
+	return p.complete(Result[T]{
+		Value: value,
+	})
 }
 
 // Fail completes the promise with an error.
@@ -75,7 +82,9 @@ func (p *promise[T]) Fail(err error) bool {
 		err = core.ErrInvalid
 	}
 
-	return p.complete(Result[T]{Err: err})
+	return p.complete(Result[T]{
+		Err: err,
+	})
 }
 
 // Cancel completes the promise as canceled.
@@ -84,7 +93,10 @@ func (p *promise[T]) Cancel(cause error) bool {
 		cause = core.ErrCanceled
 	}
 
-	return p.complete(Result[T]{Err: cause, Canceled: true})
+	return p.complete(Result[T]{
+		Err:      cause,
+		Canceled: true,
+	})
 }
 
 func (p *promise[T]) complete(result Result[T]) bool {
@@ -95,17 +107,32 @@ func (p *promise[T]) complete(result Result[T]) bool {
 	}
 	p.state.completed = true
 	p.state.result = result
-	observers := make([]Observer[T], 0, len(p.state.observers))
-	for _, observer := range p.state.observers {
-		observers = append(observers, observer)
-	}
+	// Detach the registry before unlocking. Concurrent unsubscribe calls
+	// can only reach the new, nil registry.
+	observers := p.state.observers
 	p.state.observers = nil
 	close(p.state.done)
 	p.state.mu.Unlock()
 
+	// Other observers may own dependent promises. Deliver every notification
+	// before propagating the first panic to the completing goroutine.
+	var firstPanic any
 	for _, observer := range observers {
-		observer.OnFutureComplete(result)
+		if recovered := notifyObserver(observer, result); recovered != nil && firstPanic == nil {
+			firstPanic = recovered
+		}
+	}
+	if firstPanic != nil {
+		panic(firstPanic)
 	}
 
 	return true
+}
+
+func notifyObserver[T any](observer Observer[T], result Result[T]) (recovered any) {
+	defer func() {
+		recovered = recover()
+	}()
+	observer.OnFutureComplete(result)
+	return nil
 }

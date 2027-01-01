@@ -22,13 +22,21 @@ import (
 )
 
 func (e *Fixed) runLoop() {
-	defer e.wg.Done()
-	for task := range e.tasks {
-		e.runTask(task.request)
+	// The last worker releases every Shutdown caller, including retries.
+	defer func() {
+		if e.workers.Add(-1) == 0 {
+			close(e.drained)
+		}
+	}()
+	for request := range e.tasks {
+		e.runTask(request)
 	}
 }
 
 func (e *Fixed) runTask(request core.ExecuteRequest) {
+	started := time.Now()
+	defer e.recoverTaskPanic(request, started)
+
 	if err := request.Context.Err(); err != nil {
 		if task, ok := request.Task.(core.QueuedCancelable); ok {
 			task.CancelQueued(err)
@@ -37,9 +45,7 @@ func (e *Fixed) runTask(request core.ExecuteRequest) {
 		return
 	}
 
-	started := time.Now()
 	e.emitMetric("task_started", request, nil, 0)
-	defer e.recoverTaskPanic(request, started)
 
 	request.Task.Run(request.Context)
 	e.emitMetric("task_completed", request, nil, time.Since(started))
@@ -55,15 +61,24 @@ func (e *Fixed) recoverTaskPanic(
 	}
 
 	err := fmt.Errorf("executor: task panic: %v", recovered)
-	if e.config.PanicHandler != nil {
-		e.config.PanicHandler.HandlePanic(core.PanicRequest{
-			Context:      request.Context,
-			ExecutorName: e.config.Name,
-			TaskName:     request.Name,
-			Recovered:    recovered,
-		})
-	}
+	e.reportPanic(request, recovered)
 	e.emitMetric("task_panicked", request, err, time.Since(started))
+}
+
+func (e *Fixed) reportPanic(request core.ExecuteRequest, recovered any) {
+	if e.config.PanicHandler == nil {
+		return
+	}
+	// The last-resort hook cannot report its own failure recursively.
+	defer func() {
+		_ = recover()
+	}()
+	e.config.PanicHandler.HandlePanic(core.PanicRequest{
+		Context:      request.Context,
+		ExecutorName: e.config.Name,
+		TaskName:     request.Name,
+		Recovered:    recovered,
+	})
 }
 
 func (e *Fixed) emitMetric(
@@ -76,6 +91,12 @@ func (e *Fixed) emitMetric(
 		return
 	}
 
+	// A metrics failure must neither undo an accepted submission nor skip Run.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			e.reportPanic(request, recovered)
+		}
+	}()
 	e.config.MetricsSink.OnMetric(core.Metric{
 		ExecutorName: e.config.Name,
 		TaskName:     request.Name,

@@ -21,7 +21,7 @@ var (
 	ErrClosed = core.ErrClosed
 	// ErrSaturated reports that an executor queue is full.
 	ErrSaturated = core.ErrSaturated
-	// ErrCanceled reports a canceled promise or submitted task.
+	// ErrCanceled is the default cause for cancellation without an explicit error.
 	ErrCanceled = core.ErrCanceled
 	// ErrInvalid reports invalid configuration or inputs.
 	ErrInvalid = core.ErrInvalid

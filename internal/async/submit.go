@@ -29,40 +29,14 @@ func Submit[T any](
 	work core.Executable[T],
 	opts ...SubmitOption,
 ) (future.Future[T], error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if exec == nil {
-		return nil, fmt.Errorf("%w: executor is nil", core.ErrInvalid)
-	}
-	if work == nil {
-		return nil, fmt.Errorf("%w: task is nil", core.ErrInvalid)
-	}
-
-	config := SubmitConfig{}
-	for _, opt := range opts {
-		if opt == nil {
-			continue
-		}
-		if err := opt(&config); err != nil {
-			return nil, fmt.Errorf("applying submit option: %w", err)
-		}
-	}
-
-	promise := future.NewPromise[T]()
-	runnable := typedRunnableTask[T]{
+	task := typedRunnableTask[T]{
 		work:    work,
-		promise: promise,
+		promise: future.NewPromise[T](),
 	}
-	if err := exec.Execute(core.ExecuteRequest{
-		Context: ctx,
-		Task:    runnable,
-		Name:    config.Name,
-	}); err != nil {
+	if err := task.submit(ctx, exec, opts); err != nil {
 		return nil, err
 	}
-
-	return promise.Future(), nil
+	return task.promise.Future(), nil
 }
 
 type typedRunnableTask[T any] struct {
@@ -75,14 +49,42 @@ var (
 	_ core.QueuedCancelable = typedRunnableTask[any]{}
 )
 
+// A continuation already owns its child promise when its parent completes.
+// Submit that promise directly so both paths use the same cancellation hook.
+func (t typedRunnableTask[T]) submit(ctx context.Context, exec core.Executor, opts []SubmitOption) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if exec == nil {
+		return fmt.Errorf("%w: executor is nil", core.ErrInvalid)
+	}
+	if t.work == nil {
+		return fmt.Errorf("%w: task is nil", core.ErrInvalid)
+	}
+
+	config := SubmitConfig{}
+	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
+		if err := opt(&config); err != nil {
+			return fmt.Errorf("applying submit option: %w", err)
+		}
+	}
+
+	return exec.Execute(core.ExecuteRequest{
+		Context: ctx,
+		Task:    t,
+		Name:    config.Name,
+	})
+}
+
 func (t typedRunnableTask[T]) CancelQueued(cause error) {
 	t.promise.Cancel(cause)
 }
 
 func (t typedRunnableTask[T]) Run(ctx context.Context) {
-	defer t.recoverPanic()
-
-	value, err := t.work.Execute(ctx)
+	value, err := t.execute(ctx)
 	if err != nil {
 		t.promise.Fail(err)
 		return
@@ -91,8 +93,13 @@ func (t typedRunnableTask[T]) Run(ctx context.Context) {
 	t.promise.Complete(value)
 }
 
-func (t typedRunnableTask[T]) recoverPanic() {
-	if recovered := recover(); recovered != nil {
-		t.promise.Fail(fmt.Errorf("executor: task panic: %v", recovered))
-	}
+// Only a panic from the work itself can fail the promise. Observer panics
+// happen after publication and belong to the executor's panic handler.
+func (t typedRunnableTask[T]) execute(ctx context.Context) (value T, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("executor: task panic: %v", recovered)
+		}
+	}()
+	return t.work.Execute(ctx)
 }

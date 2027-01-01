@@ -8,7 +8,7 @@ linters:
 
 formatters:
   enable:
-    - gofmt
+    - gofumpt
 
 issues:
   max-issues-per-linter: 0

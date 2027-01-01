@@ -16,11 +16,15 @@ package core
 
 import "context"
 
+// Executor owns admission and the lifetime of accepted requests. An Execute
+// error leaves ownership with the caller. Shutdown stops further admission.
 type Executor interface {
 	Execute(request ExecuteRequest) error
 	Shutdown(ctx context.Context) error
 }
 
+// ExecuteRequest binds a task to its execution context and optional metric name.
+// Fixed treats a nil Context as context.Background().
 type ExecuteRequest struct {
 	Context context.Context
 	Task    Runnable

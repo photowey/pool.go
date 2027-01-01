@@ -16,22 +16,27 @@ package pool
 
 import internalfuture "github.com/photowey/pool.go/internal/future"
 
-// AllOf completes when every future completes successfully.
+// AllOf waits for every input, regardless of value type. It joins failures
+// and cancellation causes. An empty set of inputs succeeds immediately.
 func AllOf(futures ...View) Future[struct{}] {
 	return internalfuture.AllOf(futures...)
 }
 
-// All completes with all values in input order when every future succeeds.
+// All waits for every input and returns values in input order. With no inputs
+// it returns an empty slice. A nil input contributes ErrInvalid to the joined
+// error, and any canceled input marks the combined result as canceled.
 func All[T any](futures ...Future[T]) Future[[]T] {
 	return internalfuture.All(futures...)
 }
 
-// AnyOf completes with the first successful future result.
+// AnyOf returns the first successful value across heterogeneous inputs.
+// It joins errors if none succeed and fails with ErrInvalid for no inputs.
 func AnyOf(futures ...View) Future[any] {
 	return internalfuture.AnyOf(futures...)
 }
 
-// Any completes with the first successful future result.
+// Any returns the first successful value, leaving other inputs running.
+// It joins errors if none succeed and fails with ErrInvalid for no inputs.
 func Any[T any](futures ...Future[T]) Future[T] {
 	return internalfuture.Any(futures...)
 }

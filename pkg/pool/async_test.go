@@ -83,7 +83,9 @@ func (task recoverValueTask) Recover(context.Context, error) (int, error) {
 func TestSubmitCompletesTypedFuture(t *testing.T) {
 	ctx := context.Background()
 	executor := newTestExecutor(t)
-	task := intValueTask{value: 7}
+	task := intValueTask{
+		value: 7,
+	}
 
 	submitted, err := pool.Submit(ctx, executor, task, pool.WithTaskName("seven"))
 	if err != nil {
@@ -127,14 +129,23 @@ func TestFixedExecutorRejectsWhenSaturated(t *testing.T) {
 		started: started,
 		release: release,
 	}
-	if err := executor.Execute(pool.ExecuteRequest{Context: context.Background(), Task: blocking}); err != nil {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: context.Background(),
+		Task:    blocking,
+	}); err != nil {
 		t.Fatalf("execute blocking: %v", err)
 	}
 	<-started
-	if err := executor.Execute(pool.ExecuteRequest{Context: context.Background(), Task: pool.Noop{}}); err != nil {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: context.Background(),
+		Task:    pool.Noop{},
+	}); err != nil {
 		t.Fatalf("execute queued: %v", err)
 	}
-	if err := executor.Execute(pool.ExecuteRequest{Context: context.Background(), Task: pool.Noop{}}); !errors.Is(err, pool.ErrSaturated) {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: context.Background(),
+		Task:    pool.Noop{},
+	}); !errors.Is(err, pool.ErrSaturated) {
 		close(release)
 		t.Fatalf("saturated execute error = %v, want ErrSaturated", err)
 	}
@@ -165,13 +176,19 @@ func TestFixedExecutorBlockPolicyRespectsContext(t *testing.T) {
 		t.Fatalf("execute blocking: %v", err)
 	}
 	<-started
-	if err := executor.Execute(pool.ExecuteRequest{Context: context.Background(), Task: pool.Noop{}}); err != nil {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: context.Background(),
+		Task:    pool.Noop{},
+	}); err != nil {
 		t.Fatalf("execute queued: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := executor.Execute(pool.ExecuteRequest{Context: ctx, Task: pool.Noop{}}); !errors.Is(err, context.Canceled) {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: ctx,
+		Task:    pool.Noop{},
+	}); !errors.Is(err, context.Canceled) {
 		close(release)
 		t.Fatalf("blocked execute error = %v, want context.Canceled", err)
 	}
@@ -208,7 +225,9 @@ func TestSubmittedFutureCancelsWhenQueuedContextIsCanceled(t *testing.T) {
 	submitted, err := pool.Submit(
 		queuedCtx,
 		executor,
-		intValueTask{value: 42},
+		intValueTask{
+			value: 42,
+		},
 	)
 	if err != nil {
 		close(release)
@@ -234,7 +253,10 @@ func TestFixedExecutorShutdownStopsAcceptingTasks(t *testing.T) {
 	if err := executor.Shutdown(context.Background()); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
-	if err := executor.Execute(pool.ExecuteRequest{Context: context.Background(), Task: pool.Noop{}}); !errors.Is(err, pool.ErrClosed) {
+	if err := executor.Execute(pool.ExecuteRequest{
+		Context: context.Background(),
+		Task:    pool.Noop{},
+	}); !errors.Is(err, pool.ErrClosed) {
 		t.Fatalf("execute after shutdown error = %v, want ErrClosed", err)
 	}
 }
@@ -282,15 +304,19 @@ func TestFixedExecutorShutdownUnblocksPendingExecute(t *testing.T) {
 func TestExceptionallyHandlesCanceledFuture(t *testing.T) {
 	ctx := context.Background()
 	executor := newTestExecutor(t)
-	canceled := asyncCompletedView[int]{
-		result: pool.Result[int]{Canceled: true},
+	canceled := completedView[int]{
+		result: pool.Result[int]{
+			Canceled: true,
+		},
 	}
 
 	recovered, err := pool.Exceptionally(
 		ctx,
 		executor,
 		canceled,
-		recoverCanceledTask{value: 9},
+		recoverCanceledTask{
+			value: 9,
+		},
 	)
 	if err != nil {
 		t.Fatalf("exceptionally canceled: %v", err)
@@ -313,7 +339,9 @@ func TestThenApplyThenComposeAndExceptionally(t *testing.T) {
 		ctx,
 		executor,
 		base,
-		addValueTask{delta: 5},
+		addValueTask{
+			delta: 5,
+		},
 	)
 	if err != nil {
 		t.Fatalf("then apply: %v", err)
@@ -330,7 +358,9 @@ func TestThenApplyThenComposeAndExceptionally(t *testing.T) {
 		ctx,
 		executor,
 		applied,
-		stringFutureTask{text: "value"},
+		stringFutureTask{
+			text: "value",
+		},
 	)
 	if err != nil {
 		t.Fatalf("then compose: %v", err)
@@ -348,7 +378,9 @@ func TestThenApplyThenComposeAndExceptionally(t *testing.T) {
 		ctx,
 		executor,
 		failed,
-		recoverValueTask{value: 99},
+		recoverValueTask{
+			value: 99,
+		},
 	)
 	if err != nil {
 		t.Fatalf("exceptionally: %v", err)
@@ -372,7 +404,10 @@ func newTestExecutor(t *testing.T) pool.Executor {
 	if err != nil {
 		t.Fatalf("new fixed pool: %v", err)
 	}
-	t.Cleanup(executorCleanup{t: t, executor: executor}.run)
+	t.Cleanup(executorCleanup{
+		t:        t,
+		executor: executor,
+	}.run)
 
 	return executor
 }
@@ -415,75 +450,4 @@ func waitForPendingExecute(t *testing.T, executeErr <-chan error) {
 		t.Fatalf("execute returned before shutdown: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-}
-
-type asyncCompletedView[T any] struct {
-	result pool.Result[T]
-	done   chan struct{}
-}
-
-func (f asyncCompletedView[T]) Await(context.Context) (T, error) {
-	if f.result.OK() {
-		return f.result.Value, nil
-	}
-	if f.result.Canceled {
-		var zero T
-
-		if f.result.Err != nil {
-			return zero, f.result.Err
-		}
-
-		return zero, pool.ErrCanceled
-	}
-	var zero T
-
-	return zero, f.result.Err
-}
-
-func (f asyncCompletedView[T]) Done() <-chan struct{} {
-	if f.done != nil {
-		return f.done
-	}
-
-	done := make(chan struct{})
-	close(done)
-
-	return done
-}
-
-func (f asyncCompletedView[T]) Result() (pool.Result[T], bool) {
-	return f.result, true
-}
-
-func (f asyncCompletedView[T]) Observe(observer pool.Observer[T]) pool.Subscription {
-	if observer != nil {
-		observer.OnFutureComplete(f.result)
-	}
-
-	return completedSubscription{}
-}
-
-func (f asyncCompletedView[T]) ResultAny() (pool.Result[any], bool) {
-	return pool.Result[any]{
-		Value:    f.result.Value,
-		Err:      f.result.Err,
-		Canceled: f.result.Canceled,
-	}, true
-}
-
-func (f asyncCompletedView[T]) ObserveAny(
-	observer pool.Observer[any],
-) pool.Subscription {
-	if observer != nil {
-		result, _ := f.ResultAny()
-		observer.OnFutureComplete(result)
-	}
-
-	return asyncCompletedSubscription{}
-}
-
-type asyncCompletedSubscription struct{}
-
-func (asyncCompletedSubscription) Unsubscribe() bool {
-	return false
 }

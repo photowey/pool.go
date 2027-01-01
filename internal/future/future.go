@@ -17,8 +17,6 @@ package future
 import (
 	"context"
 	"sync"
-
-	"github.com/photowey/pool.go/internal/core"
 )
 
 // Awaiter waits for a future result.
@@ -70,13 +68,11 @@ var (
 	_ ResultReader[any]     = promiseFuture[any]{}
 	_ ObservableFuture[any] = promiseFuture[any]{}
 	_ View                  = promiseFuture[any]{}
-	_ Observer[any]         = anyFutureObserver[any]{}
 )
 
 func newFutureState[T any]() *futureState[T] {
 	return &futureState[T]{
-		done:      make(chan struct{}),
-		observers: make(map[*futureSubscription[T]]Observer[T]),
+		done: make(chan struct{}),
 	}
 }
 
@@ -94,16 +90,12 @@ func (f promiseFuture[T]) Await(ctx context.Context) (T, error) {
 		return zero, ctx.Err()
 	}
 
-	result, _ := f.Result()
-	if result.Err != nil {
+	// Closing done publishes the immutable result to all waiters.
+	result := f.state.result
+	if err := ResultError(result); err != nil {
 		var zero T
 
-		return zero, result.Err
-	}
-	if result.Canceled {
-		var zero T
-
-		return zero, core.ErrCanceled
+		return zero, err
 	}
 
 	return result.Value, nil
@@ -116,14 +108,12 @@ func (f promiseFuture[T]) Done() <-chan struct{} {
 
 // Result reads the completed result without blocking.
 func (f promiseFuture[T]) Result() (Result[T], bool) {
-	f.state.mu.Lock()
-	defer f.state.mu.Unlock()
-
-	if !f.state.completed {
+	select {
+	case <-f.state.done:
+		return f.state.result, true
+	default:
 		return Result[T]{}, false
 	}
-
-	return f.state.result, true
 }
 
 // ResultAny reads the completed result as any without blocking.
@@ -133,11 +123,7 @@ func (f promiseFuture[T]) ResultAny() (Result[any], bool) {
 		return Result[any]{}, false
 	}
 
-	return Result[any]{
-		Value:    result.Value,
-		Err:      result.Err,
-		Canceled: result.Canceled,
-	}, true
+	return result.untyped(), true
 }
 
 // Observe registers an observer or invokes it immediately if already complete.
@@ -146,7 +132,6 @@ func (f promiseFuture[T]) Observe(observer Observer[T]) Subscription {
 		return noopSubscription{}
 	}
 
-	subscription := &futureSubscription[T]{state: f.state}
 	f.state.mu.Lock()
 	if f.state.completed {
 		result := f.state.result
@@ -154,6 +139,12 @@ func (f promiseFuture[T]) Observe(observer Observer[T]) Subscription {
 		observer.OnFutureComplete(result)
 
 		return noopSubscription{}
+	}
+	if f.state.observers == nil {
+		f.state.observers = make(map[*futureSubscription[T]]Observer[T])
+	}
+	subscription := &futureSubscription[T]{
+		state: f.state,
 	}
 	f.state.observers[subscription] = observer
 	f.state.mu.Unlock()
@@ -167,17 +158,7 @@ func (f promiseFuture[T]) ObserveAny(observer Observer[any]) Subscription {
 		return noopSubscription{}
 	}
 
-	return f.Observe(anyFutureObserver[T]{observer: observer})
-}
-
-type anyFutureObserver[T any] struct {
-	observer Observer[any]
-}
-
-func (observer anyFutureObserver[T]) OnFutureComplete(result Result[T]) {
-	observer.observer.OnFutureComplete(Result[any]{
-		Value:    result.Value,
-		Err:      result.Err,
-		Canceled: result.Canceled,
-	})
+	return f.Observe(ObserverFunc[T](func(result Result[T]) {
+		observer.OnFutureComplete(result.untyped())
+	}))
 }

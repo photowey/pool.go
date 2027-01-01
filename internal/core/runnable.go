@@ -16,14 +16,18 @@ package core
 
 import "context"
 
+// Runnable is the unit an executor can run without knowing its result type.
 type Runnable interface {
 	Run(ctx context.Context)
 }
 
+// QueuedCancelable lets a task release resources or cancel a promised result
+// when its context expires before execution. In that case Fixed skips Run.
 type QueuedCancelable interface {
 	CancelQueued(cause error)
 }
 
+// RunnableFunc adapts a context-aware function to Runnable.
 type RunnableFunc func(ctx context.Context)
 
 var (
@@ -31,12 +35,15 @@ var (
 	_ Runnable = Noop{}
 )
 
+// Run calls fn if present.
 func (fn RunnableFunc) Run(ctx context.Context) {
 	if fn != nil {
 		fn(ctx)
 	}
 }
 
+// Noop satisfies Runnable without performing work.
 type Noop struct{}
 
+// Run returns immediately.
 func (Noop) Run(context.Context) {}
